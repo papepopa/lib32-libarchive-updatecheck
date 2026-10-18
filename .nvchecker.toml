@@ -1,0 +1,11 @@
+# Follow Arch's own libarchive package: the PKGBUILD pins
+# depends=(libarchive=$pkgver), so it can only move when that package does.
+[lib32-libarchive]
+source = "archpkg"
+archpkg = "libarchive"
+strip_release = true
+
+# To follow upstream release tags directly instead, replace the three lines above with:
+# source = "git"
+# git = "https://github.com/libarchive/libarchive.git"
+# prefix = "v"
