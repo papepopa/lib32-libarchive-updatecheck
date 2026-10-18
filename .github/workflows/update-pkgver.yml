@@ -1,0 +1,93 @@
+name: Bump pkgver
+
+on:
+  schedule:
+    - cron: "00 12 * * *"   # daily at 12:00 UTC
+  workflow_dispatch:         # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install packaging tools
+        run: |
+          pacman -Syu --noconfirm --needed devtools git nvchecker pacman-contrib
+          useradd --create-home builder
+
+      - uses: actions/checkout@v7
+
+      - name: Bump pkgver and checksums
+        id: bump
+        run: |
+          set -euo pipefail
+
+          # makepkg refuses to run as root, so all PKGBUILD work runs as "builder".
+          # Downloads and build dirs live in /tmp so they never end up in the repo.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          chown -R builder: "$GITHUB_WORKSPACE"
+          install -d -o builder /tmp/src /tmp/build
+          as_builder() { sudo -u builder env SRCDEST=/tmp/src BUILDDIR=/tmp/build "$@"; }
+
+          old=$(grep -Po '^pkgver=\K.*' PKGBUILD)
+
+          rc=0
+          as_builder pkgctl version upgrade --verbose || rc=$?
+          new=$(grep -Po '^pkgver=\K.*' PKGBUILD)
+
+          if [[ $new == "$old" ]]; then
+            if (( rc != 0 )); then
+              echo "::error::pkgctl version upgrade failed (exit $rc)"
+              exit "$rc"
+            fi
+            echo "Already at $old, nothing to do."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if (( rc != 0 )); then
+            echo "::warning::pkgctl exited with $rc after bumping, verifying the result"
+          fi
+
+          # Prove the refreshed checksums match the new tag before opening a PR.
+          # (The PGP tag signature is checked when you build it yourself.)
+          as_builder makepkg --verifysource --skippgpcheck
+
+          paths=PKGBUILD
+          if [[ -f .SRCINFO ]]; then
+            as_builder makepkg --printsrcinfo > .SRCINFO
+            paths+=",.SRCINFO"
+          fi
+
+          {
+            echo "changed=true"
+            echo "old=$old"
+            echo "new=$new"
+            echo "paths=$paths"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the pull request
+        if: steps.bump.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: auto/pkgver-bump
+          delete-branch: true
+          add-paths: ${{ steps.bump.outputs.paths }}
+          commit-message: "upgpkg: ${{ steps.bump.outputs.new }}-1"
+          title: "lib32-libarchive ${{ steps.bump.outputs.old }} -> ${{ steps.bump.outputs.new }}"
+          body: |
+            Arch's `libarchive` is now at **${{ steps.bump.outputs.new }}**, so this bumps `pkgver`, resets `pkgrel` to 1 and refreshes the checksums.
+
+            Upstream release: https://github.com/libarchive/libarchive/releases/tag/v${{ steps.bump.outputs.new }}
+
+            Before merging:
+            - [ ] License line ranges in `prepare()` still match `COPYING` and `archive_read_support_filter_compress.c`
+            - [ ] Any `_backports` / `_reverts` that landed upstream are removed
+            - [ ] Builds and `check()` passes in a clean chroot (`pkgctl build`)
