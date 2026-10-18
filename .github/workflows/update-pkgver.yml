@@ -2,7 +2,7 @@ name: Bump pkgver
 
 on:
   schedule:
-    - cron: "35 12 * * *"   # daily at 12:00 UTC
+    - cron: "40 11 * * *"   # daily at 12:00 UTC
   workflow_dispatch:         # lets you run it by hand from the Actions tab
 
 permissions:
