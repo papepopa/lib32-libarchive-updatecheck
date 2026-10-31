@@ -32,7 +32,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           chown -R builder: "$GITHUB_WORKSPACE"
           install -d -o builder /tmp/src /tmp/build
-          as_builder() { sudo -u builder env SRCDEST=/tmp/src BUILDDIR=/tmp/build "$@"; }
+          as_builder() { sudo -u builder env TERM=xterm SRCDEST=/tmp/src BUILDDIR=/tmp/build "$@"; }
 
           old=$(grep -Po '^pkgver=\K.*' PKGBUILD)
 
